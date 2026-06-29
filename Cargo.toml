@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["core", "cli", "gui", "setup"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/your-org/windows-game-helper"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+directories = "5"
+thiserror = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+which = "6"
+clap = { version = "4", features = ["derive"] }

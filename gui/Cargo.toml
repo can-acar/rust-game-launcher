@@ -1,0 +1,15 @@
+[package]
+name = "wgh-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "wgh-gui"
+path = "src/main.rs"
+
+[dependencies]
+wgh-core = { path = "../core" }
+wgh-setup = { path = "../setup" }
+eframe = "0.28"
+rfd = "0.14"

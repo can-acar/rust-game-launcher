@@ -1,0 +1,17 @@
+[package]
+name = "wgh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "wgh"
+path = "src/main.rs"
+
+[dependencies]
+wgh-core = { path = "../core" }
+wgh-setup = { path = "../setup" }
+clap = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
