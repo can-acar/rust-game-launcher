@@ -19,6 +19,7 @@ pub fn init_prefix(bottle: &Bottle, runner: &Runner) -> Result<ExitStatus> {
         .args(["wineboot", "--init"])
         .env("WINEPREFIX", bottle.prefix())
         .env("WINEARCH", &bottle.meta.arch)
+        .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
         .status()?;
     Ok(status)
 }

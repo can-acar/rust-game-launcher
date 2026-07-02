@@ -32,7 +32,7 @@ pub fn install_wine_brew(cask: &str) -> Result<ExitStatus> {
         ));
     }
     let status = Command::new("brew")
-        .args(["install", "--cask", "--no-quarantine", cask])
+        .args(["install", "--cask", cask])
         .status()?;
     Ok(status)
 }
