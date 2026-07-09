@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --workspace
+      - name: Bundle .app
+        run: bash scripts/bundle-app.sh
+      - name: Package
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          bin="wgh-${tag}-macos-aarch64.tar.gz"
+          tar -czf "$bin" -C target/release wgh wgh-gui
+          shasum -a 256 "$bin" > "$bin.sha256"
+          if [ -d "dist/Windows Game Helper.app" ]; then
+            app="wgh-${tag}-macos-aarch64-app.zip"
+            ditto -c -k --keepParent "dist/Windows Game Helper.app" "$app"
+            shasum -a 256 "$app" > "$app.sha256"
+          fi
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            wgh-*.tar.gz
+            wgh-*.zip
+            wgh-*.sha256

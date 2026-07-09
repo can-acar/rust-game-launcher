@@ -10,6 +10,7 @@ use wgh_core::bootstrap::{self, CheckStatus};
 use wgh_core::bottle;
 use wgh_core::prepare;
 use wgh_core::profile::{self, GameProfile};
+use wgh_core::recipe;
 use wgh_core::run::{self, RunOptions};
 use wgh_core::runner::Runner;
 use wgh_core::Paths;
@@ -47,6 +48,10 @@ enum Command {
     Setup {
         #[command(subcommand)]
         action: SetupAction,
+    },
+    Recipe {
+        #[command(subcommand)]
+        action: RecipeAction,
     },
 }
 
@@ -135,15 +140,38 @@ enum SetupAction {
     },
     Dxvk {
         bottle: String,
+        #[arg(long)]
+        tag: Option<String>,
+        #[arg(long)]
+        sha256: Option<String>,
     },
     Dxmt {
         bottle: String,
+        #[arg(long)]
+        tag: Option<String>,
+        #[arg(long)]
+        sha256: Option<String>,
     },
     All {
         bottle: String,
         #[arg(long, default_value = "wine-stable")]
         cask: String,
+        #[arg(long)]
+        dxvk_tag: Option<String>,
+        #[arg(long)]
+        dxvk_sha256: Option<String>,
+        #[arg(long)]
+        dxmt_tag: Option<String>,
+        #[arg(long)]
+        dxmt_sha256: Option<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum RecipeAction {
+    List,
+    Show { name: String },
+    Apply { bottle: String, name: String },
 }
 
 #[derive(Args)]
@@ -351,6 +379,8 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Command::Profile { action } => dispatch_profile(action),
 
         Command::Setup { action } => dispatch_setup(action),
+
+        Command::Recipe { action } => dispatch_recipe(action),
     }
 }
 
@@ -550,6 +580,48 @@ fn dispatch_profile(action: ProfileAction) -> Result<ExitCode> {
     }
 }
 
+fn dispatch_recipe(action: RecipeAction) -> Result<ExitCode> {
+    let paths = Paths::resolve()?;
+    match action {
+        RecipeAction::List => {
+            let names = recipe::list(&paths)?;
+            if names.is_empty() {
+                println!("no recipes available");
+            } else {
+                for name in names {
+                    let kind = if recipe::load_builtin(&name).is_some() {
+                        "builtin"
+                    } else {
+                        "user"
+                    };
+                    println!("{:<20} [{}]", name, kind);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        RecipeAction::Show { name } => {
+            let recipe = recipe::load(&paths, &name)?;
+            print!("{}", recipe::to_toml(&recipe)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        RecipeAction::Apply {
+            bottle: bottle_name,
+            name,
+        } => {
+            paths.ensure()?;
+            let bottle = bottle::load(&paths, &bottle_name)?;
+            let recipe = recipe::load(&paths, &name)?;
+            println!("applying recipe '{}' to bottle '{}'…", name, bottle_name);
+            let applied = recipe::apply(&bottle, &bottle.meta.runner, &recipe)?;
+            for step in &applied {
+                println!("  - {}", step);
+            }
+            println!("recipe '{}' applied ({} steps)", name, applied.len());
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
 fn dispatch_setup(action: SetupAction) -> Result<ExitCode> {
     let paths = Paths::resolve()?;
     match action {
@@ -559,21 +631,36 @@ fn dispatch_setup(action: SetupAction) -> Result<ExitCode> {
             report_status("brew", &status);
             Ok(exit_code_from(&status))
         }
-        SetupAction::Dxvk { bottle: name } => {
+        SetupAction::Dxvk {
+            bottle: name,
+            tag,
+            sha256,
+        } => {
             let bottle = bottle::load(&paths, &name)?;
             println!("downloading + installing DXVK into '{}'…", name);
-            let copied = wgh_setup::install_dxvk(&bottle)?;
+            let copied = wgh_setup::install_dxvk_opts(&bottle, tag.as_deref(), sha256.as_deref())?;
             println!("DXVK installed: {}", copied.join(", "));
             Ok(ExitCode::SUCCESS)
         }
-        SetupAction::Dxmt { bottle: name } => {
+        SetupAction::Dxmt {
+            bottle: name,
+            tag,
+            sha256,
+        } => {
             let bottle = bottle::load(&paths, &name)?;
             println!("downloading + installing DXMT into '{}'…", name);
-            let copied = wgh_setup::install_dxmt(&bottle)?;
+            let copied = wgh_setup::install_dxmt_opts(&bottle, tag.as_deref(), sha256.as_deref())?;
             println!("DXMT installed: {}", copied.join(", "));
             Ok(ExitCode::SUCCESS)
         }
-        SetupAction::All { bottle: name, cask } => {
+        SetupAction::All {
+            bottle: name,
+            cask,
+            dxvk_tag,
+            dxvk_sha256,
+            dxmt_tag,
+            dxmt_sha256,
+        } => {
             println!("installing Wine via Homebrew (cask: {})…", cask);
             let status = wgh_setup::install_wine_brew(&cask)?;
             if !status.success() {
@@ -581,9 +668,11 @@ fn dispatch_setup(action: SetupAction) -> Result<ExitCode> {
                 return Ok(exit_code_from(&status));
             }
             let bottle = bottle::load(&paths, &name)?;
-            let dxvk = wgh_setup::install_dxvk(&bottle)?;
+            let dxvk =
+                wgh_setup::install_dxvk_opts(&bottle, dxvk_tag.as_deref(), dxvk_sha256.as_deref())?;
             println!("DXVK installed: {}", dxvk.join(", "));
-            let dxmt = wgh_setup::install_dxmt(&bottle)?;
+            let dxmt =
+                wgh_setup::install_dxmt_opts(&bottle, dxmt_tag.as_deref(), dxmt_sha256.as_deref())?;
             println!("DXMT installed: {}", dxmt.join(", "));
             Ok(ExitCode::SUCCESS)
         }

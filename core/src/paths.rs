@@ -11,6 +11,7 @@ pub struct Paths {
     pub bottles_dir: PathBuf,
     pub profiles_dir: PathBuf,
     pub logs_dir: PathBuf,
+    pub recipes_dir: PathBuf,
 }
 
 impl Paths {
@@ -22,6 +23,7 @@ impl Paths {
             bottles_dir: data_dir.join("bottles"),
             profiles_dir: data_dir.join("profiles"),
             logs_dir: data_dir.join("logs"),
+            recipes_dir: data_dir.join("recipes"),
             data_dir,
         })
     }
@@ -31,6 +33,7 @@ impl Paths {
             bottles_dir: root.join("bottles"),
             profiles_dir: root.join("profiles"),
             logs_dir: root.join("logs"),
+            recipes_dir: root.join("recipes"),
             data_dir: root,
         }
     }
@@ -39,6 +42,7 @@ impl Paths {
         fs::create_dir_all(&self.bottles_dir)?;
         fs::create_dir_all(&self.profiles_dir)?;
         fs::create_dir_all(&self.logs_dir)?;
+        fs::create_dir_all(&self.recipes_dir)?;
         Ok(())
     }
 }

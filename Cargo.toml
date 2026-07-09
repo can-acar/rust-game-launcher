@@ -6,7 +6,7 @@ members = ["core", "cli", "gui", "setup"]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/your-org/windows-game-helper"
+repository = "https://github.com/can-acar/rust-game-launcher"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

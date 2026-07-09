@@ -36,6 +36,12 @@ pub enum Error {
     #[error("network error: {0}")]
     Network(String),
 
+    #[error("checksum mismatch: expected {expected}, got {actual}")]
+    ChecksumMismatch { expected: String, actual: String },
+
+    #[error("recipe not found: {0}")]
+    RecipeNotFound(String),
+
     #[error("invalid value: {0}")]
     Invalid(String),
 }

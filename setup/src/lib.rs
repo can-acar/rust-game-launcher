@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
+use std::time::Duration;
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use wgh_core::bottle::Bottle;
 use wgh_core::error::{Error, Result};
@@ -38,26 +41,54 @@ pub fn install_wine_brew(cask: &str) -> Result<ExitStatus> {
 }
 
 pub fn install_dxvk(bottle: &Bottle) -> Result<Vec<String>> {
-    install_dll_pack(bottle, "Gcenx/DXVK-macOS", prepare::DXVK_DLLS, |name| {
-        name.ends_with(".tar.gz") && !name.to_ascii_lowercase().contains("builtin")
-    })
+    install_dxvk_opts(bottle, None, None)
+}
+
+pub fn install_dxvk_opts(
+    bottle: &Bottle,
+    tag: Option<&str>,
+    sha256: Option<&str>,
+) -> Result<Vec<String>> {
+    install_dll_pack(
+        bottle,
+        "Gcenx/DXVK-macOS",
+        prepare::DXVK_DLLS,
+        tag,
+        sha256,
+        |name| name.ends_with(".tar.gz") && !name.to_ascii_lowercase().contains("builtin"),
+    )
 }
 
 pub fn install_dxmt(bottle: &Bottle) -> Result<Vec<String>> {
-    install_dll_pack(bottle, "3Shain/DXMT", prepare::DXMT_DLLS, |name| {
-        name.ends_with(".tar.gz")
-    })
+    install_dxmt_opts(bottle, None, None)
+}
+
+pub fn install_dxmt_opts(
+    bottle: &Bottle,
+    tag: Option<&str>,
+    sha256: Option<&str>,
+) -> Result<Vec<String>> {
+    install_dll_pack(
+        bottle,
+        "3Shain/DXMT",
+        prepare::DXMT_DLLS,
+        tag,
+        sha256,
+        |name| name.ends_with(".tar.gz"),
+    )
 }
 
 fn install_dll_pack(
     bottle: &Bottle,
     repo: &str,
     wanted: &[&str],
+    tag: Option<&str>,
+    sha256: Option<&str>,
     predicate: impl Fn(&str) -> bool,
 ) -> Result<Vec<String>> {
-    let (name, url) = latest_asset(repo, predicate)?;
+    let (name, url) = resolve_asset(repo, tag, predicate)?;
     let tmp = std::env::temp_dir().join(&name);
-    download(&url, &tmp)?;
+    download(&url, &tmp, sha256)?;
     let dest = prepare::system32_dir(bottle);
     let result = extract_dlls_from_tar_gz(&tmp, &dest, wanted);
     let _ = fs::remove_file(&tmp);
@@ -67,12 +98,26 @@ fn install_dll_pack(
 fn http_client() -> Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .user_agent("wgh-setup")
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(300))
+        .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .map_err(|e| Error::Network(e.to_string()))
 }
 
-fn latest_asset(repo: &str, predicate: impl Fn(&str) -> bool) -> Result<(String, String)> {
-    let url = format!("https://api.github.com/repos/{}/releases/latest", repo);
+fn resolve_asset(
+    repo: &str,
+    tag: Option<&str>,
+    predicate: impl Fn(&str) -> bool,
+) -> Result<(String, String)> {
+    let url = match tag {
+        Some(tag) => format!(
+            "https://api.github.com/repos/{}/releases/tags/{}",
+            repo, tag
+        ),
+        None => format!("https://api.github.com/repos/{}/releases/latest", repo),
+    };
     let client = http_client()?;
     let text = client
         .get(&url)
@@ -87,15 +132,10 @@ fn latest_asset(repo: &str, predicate: impl Fn(&str) -> bool) -> Result<(String,
         .into_iter()
         .find(|asset| predicate(&asset.name))
         .map(|asset| (asset.name, asset.browser_download_url))
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "no matching .tar.gz asset in latest release of {}",
-                repo
-            ))
-        })
+        .ok_or_else(|| Error::Invalid(format!("no matching .tar.gz asset in release of {}", repo)))
 }
 
-fn download(url: &str, dest: &Path) -> Result<()> {
+fn download(url: &str, dest: &Path, expected_sha256: Option<&str>) -> Result<()> {
     let client = http_client()?;
     let bytes = client
         .get(url)
@@ -103,8 +143,39 @@ fn download(url: &str, dest: &Path) -> Result<()> {
         .and_then(|response| response.error_for_status())
         .and_then(|response| response.bytes())
         .map_err(|e| Error::Network(e.to_string()))?;
+    verify_sha256(&bytes, expected_sha256)?;
+    if expected_sha256.is_none() {
+        tracing::warn!(
+            "downloaded {} without checksum verification; pass a sha256 to verify integrity",
+            url
+        );
+    }
     let mut file = File::create(dest)?;
     file.write_all(&bytes)?;
+    Ok(())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(64);
+    for byte in digest.iter() {
+        let _ = write!(out, "{:02x}", byte);
+    }
+    out
+}
+
+fn verify_sha256(bytes: &[u8], expected: Option<&str>) -> Result<()> {
+    if let Some(expected) = expected {
+        let actual = sha256_hex(bytes);
+        if !actual.eq_ignore_ascii_case(expected.trim()) {
+            return Err(Error::ChecksumMismatch {
+                expected: expected.trim().to_string(),
+                actual,
+            });
+        }
+    }
     Ok(())
 }
 
@@ -221,5 +292,30 @@ mod tests {
         let result = extract_dlls_from_tar_gz(&archive, &dest, &["d3d11.dll"]);
         assert!(result.is_err());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sha256_matches_known_vector() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn verify_sha256_accepts_case_insensitive_match() {
+        let expected = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
+        assert!(verify_sha256(b"abc", Some(expected)).is_ok());
+    }
+
+    #[test]
+    fn verify_sha256_rejects_mismatch() {
+        let err = verify_sha256(b"abc", Some("deadbeef")).unwrap_err();
+        assert!(matches!(err, Error::ChecksumMismatch { .. }));
+    }
+
+    #[test]
+    fn verify_sha256_skips_when_absent() {
+        assert!(verify_sha256(b"abc", None).is_ok());
     }
 }
