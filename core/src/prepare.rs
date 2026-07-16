@@ -21,6 +21,12 @@ pub fn init_prefix(bottle: &Bottle, runner: &Runner) -> Result<ExitStatus> {
         .env("WINEARCH", &bottle.meta.arch)
         .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
         .status()?;
+    if !status.success() {
+        return Err(Error::CommandFailed {
+            code: status.code(),
+            context: "wineboot --init".to_string(),
+        });
+    }
     Ok(status)
 }
 

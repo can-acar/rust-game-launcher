@@ -64,12 +64,14 @@ fn profile_path(paths: &Paths, name: &str) -> PathBuf {
 }
 
 pub fn save(paths: &Paths, profile: &GameProfile) -> Result<()> {
+    crate::bottle::validate_name(&profile.name)?;
     let text = toml::to_string_pretty(profile)?;
-    fs::write(profile_path(paths, &profile.name), text)?;
+    crate::fsutil::write_string_atomic(&profile_path(paths, &profile.name), &text)?;
     Ok(())
 }
 
 pub fn load(paths: &Paths, name: &str) -> Result<GameProfile> {
+    crate::bottle::validate_name(name)?;
     let path = profile_path(paths, name);
     if !path.exists() {
         return Err(Error::ProfileNotFound(name.into()));
@@ -101,6 +103,7 @@ pub fn list(paths: &Paths) -> Result<Vec<GameProfile>> {
 }
 
 pub fn remove(paths: &Paths, name: &str) -> Result<()> {
+    crate::bottle::validate_name(name)?;
     let path = profile_path(paths, name);
     if !path.exists() {
         return Err(Error::ProfileNotFound(name.into()));
@@ -137,5 +140,19 @@ mod tests {
         assert_eq!(profile, parsed);
         assert!(parsed.runner.is_none());
         assert!(parsed.backend.is_none());
+    }
+
+    #[test]
+    fn save_rejects_unsafe_name() {
+        let paths = Paths::with_root(std::env::temp_dir().join("wgh_profile_validate"));
+        let profile = GameProfile::new("../escape", "b", PathBuf::from("/x.exe"));
+        assert!(save(&paths, &profile).is_err());
+    }
+
+    #[test]
+    fn load_and_remove_reject_unsafe_name() {
+        let paths = Paths::with_root(std::env::temp_dir().join("wgh_profile_validate2"));
+        assert!(load(&paths, "../escape").is_err());
+        assert!(remove(&paths, "a/b").is_err());
     }
 }

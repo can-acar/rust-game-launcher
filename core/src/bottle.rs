@@ -40,14 +40,14 @@ impl Bottle {
 
     fn save_meta(&self) -> Result<()> {
         let text = toml::to_string_pretty(&self.meta)?;
-        fs::write(Self::meta_path(&self.root), text)?;
+        crate::fsutil::write_string_atomic(&Self::meta_path(&self.root), &text)?;
         Ok(())
     }
 }
 
 pub fn validate_name(name: &str) -> Result<()> {
     if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
-        return Err(Error::Invalid(format!("invalid bottle name: '{}'", name)));
+        return Err(Error::Invalid(format!("invalid name: '{}'", name)));
     }
     Ok(())
 }

@@ -84,8 +84,20 @@ impl App {
 
     fn refresh(&mut self) {
         self.diagnostics = bootstrap::run_doctor();
-        self.bottles = bottle::list(&self.paths).unwrap_or_default();
-        self.profiles = profile::list(&self.paths).unwrap_or_default();
+        match bottle::list(&self.paths) {
+            Ok(bottles) => self.bottles = bottles,
+            Err(e) => {
+                self.bottles = Vec::new();
+                self.status = format!("error listing bottles: {}", e);
+            }
+        }
+        match profile::list(&self.paths) {
+            Ok(profiles) => self.profiles = profiles,
+            Err(e) => {
+                self.profiles = Vec::new();
+                self.status = format!("error listing profiles: {}", e);
+            }
+        }
     }
 
     fn spawn_task<F>(&mut self, label: String, task: F)
@@ -328,7 +340,10 @@ impl App {
                     clear = true;
                 }
                 Err(TryRecvError::Empty) => ctx.request_repaint(),
-                Err(TryRecvError::Disconnected) => clear = true,
+                Err(TryRecvError::Disconnected) => {
+                    finished = Some("error: background task ended unexpectedly".to_string());
+                    clear = true;
+                }
             }
         }
         if let Some(message) = finished {
@@ -641,8 +656,17 @@ fn parse_gpu(raw: &str) -> Option<u64> {
 }
 
 fn main() -> eframe::Result<()> {
-    let paths = Paths::resolve().expect("could not resolve application directories");
-    let _ = paths.ensure();
+    let paths = match Paths::resolve() {
+        Ok(paths) => paths,
+        Err(e) => {
+            eprintln!("wgh-gui: could not resolve application directories: {}", e);
+            std::process::exit(1);
+        }
+    };
+    if let Err(e) = paths.ensure() {
+        eprintln!("wgh-gui: could not create application directories: {}", e);
+        std::process::exit(1);
+    }
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([900.0, 640.0]),

@@ -2,6 +2,7 @@ pub mod backend;
 pub mod bootstrap;
 pub mod bottle;
 pub mod error;
+mod fsutil;
 pub mod paths;
 pub mod perf;
 pub mod prepare;
